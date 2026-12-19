@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/comparison_scroll"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
@@ -11,7 +12,10 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:paddingLeft="16dp"
+        android:paddingTop="8dp"
+        android:paddingRight="16dp"
+        android:paddingBottom="16dp">
 
         <TextView
             android:id="@+id/tv_title"
@@ -19,22 +23,23 @@
             android:layout_height="wrap_content"
             android:gravity="center"
             android:text="@string/native_vs_tween_title"
-            android:textSize="20sp"
+            android:textSize="18sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/tv_tip"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="4dp"
             android:gravity="center"
+            android:textSize="12sp"
             android:text="@string/native_vs_tween_tip" />
 
         <RadioGroup
             android:id="@+id/rg_scenario"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="4dp"
             android:gravity="center_horizontal"
             android:orientation="vertical">
 
@@ -64,17 +69,59 @@
                 android:text="@string/native_vs_tween_scenario_rotation" />
 
             <RadioButton
+                android:id="@+id/rb_multi_property"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/native_vs_tween_scenario_multi_property" />
+
+            <RadioButton
+                android:id="@+id/rb_shared_progress"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/native_vs_tween_scenario_shared_progress" />
+
+            <RadioButton
+                android:id="@+id/rb_shared_matrix"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/native_vs_tween_scenario_shared_matrix" />
+
+            <RadioButton
                 android:id="@+id/rb_complex_combo"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/native_vs_tween_scenario_complex_combo" />
+
+            <RadioButton
+                android:id="@+id/rb_dsl_single"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/native_vs_tween_scenario_dsl_single" />
+
+            <RadioButton
+                android:id="@+id/rb_dsl_varied"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/native_vs_tween_scenario_dsl_varied" />
+
+            <RadioButton
+                android:id="@+id/rb_dsl_group"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/native_vs_tween_scenario_dsl_group" />
+
+            <RadioButton
+                android:id="@+id/rb_dsl_matrix"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/native_vs_tween_scenario_dsl_matrix" />
         </RadioGroup>
 
         <LinearLayout
             android:id="@+id/ll_inputs"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="4dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -115,7 +162,7 @@
             android:id="@+id/ll_target_count"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="4dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -193,7 +240,7 @@
             android:id="@+id/ll_actions"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="4dp"
             android:gravity="center"
             android:orientation="horizontal">
 
@@ -300,7 +347,8 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:background="#FFF3E0"
-                android:padding="12dp"
+                android:padding="8dp"
+                android:textSize="12sp"
                 android:text="@string/native_vs_tween_result_tween_idle"
                 android:textIsSelectable="true" />
 
@@ -314,7 +362,8 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:background="#E8EAF6"
-                android:padding="12dp"
+                android:padding="8dp"
+                android:textSize="12sp"
                 android:text="@string/native_vs_tween_result_native_idle"
                 android:textIsSelectable="true" />
         </LinearLayout>

@@ -22,11 +22,26 @@
 
 如果你是看 Demo 里的性能对比页，请先看 [`README_TWEEN.md`](https://github.com/wufuqi123/WuKongAnimation/blob/main/README_TWEEN.md#tween-性能对比说明)。
 
-那里说明了：
-- 参数参考（`scenario`、`duration(ms)`、`iterations`、`view count`）
-- 当前测试环境（Android 16 / 存储 6G / 内存 512MB / CPU cores 14）
-- 对比数据是 **Tween 类直接运行** 口径
-- Java 链式 / Action 封装和 Kotlin 语法糖因为多一层封装，通常达不到同样的数据
+Demo 的六属性 DSL 场景覆盖逐个启动、独立参数、整组启动和整组共享矩阵。Java 链式调用与 Kotlin DSL 共用动作执行逻辑。对每个 View 调用 `new SpawnActionRunBuild(view)` 时，同一个 View 内时长相同且大于零、共用同一个内置缓动实例、属性轴互不冲突的内置并行动作会合并为一个 Tween。不同 View 可以使用不同参数并单独停止。
+
+#### 多个 View 共用一段动作
+
+请使用仓库的本地模块或从当前源码构建的 AAR。`SpawnActionRunBuild` 和 `SequenceActionRunBuild` 都支持传入 `ViewTargets`。初始化 `ActionManager` 后，在主线程传入非空的 View 集合。
+
+```java
+import com.wukonganimation.action.chained.SpawnActionRunBuild;
+import com.wukonganimation.tween.ViewTargets;
+
+// 第二个参数可省略，默认通过属性 setter 更新。
+SpawnActionRunBuild animation = new SpawnActionRunBuild(new ViewTargets(tiles), true)
+    .moveBy(600L, 60f, 35f)
+    .scaleTo(600L, 1.35f, 1.35f)
+    .rotateBy(600L, 180f)
+    .fadeTo(600L, 0.35f)
+    .start();
+```
+
+`moveBy` 和 `rotateBy` 在各成员起点上加上增量。每个回调节点整组执行一次。`animation.stop()`、停止任一成员或替换其 Action 都会停止整组。若需独立控制，请逐个启动。传入 `true` 可在 Android 10 及以上尝试[共享矩阵](README_TWEEN.md#多个-view-共享矩阵)。需要读取逐帧属性值或处理变换后的点击位置时请保留默认模式。
 
 #### 动画使用
     接下来介绍 <链式动画> 和 <action动画> 的使用方式。

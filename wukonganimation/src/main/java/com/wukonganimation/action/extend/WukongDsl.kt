@@ -3,6 +3,10 @@
 package com.wukonganimation.action.extend
 
 import android.view.View
+import com.wukonganimation.action.ActionBranch
+import com.wukonganimation.action.ActionData
+import com.wukonganimation.action.ActionSet
+import com.wukonganimation.action.RunAction
 import com.wukonganimation.action.chained.AbstractActionBuild
 import com.wukonganimation.action.chained.SequenceActionBuild
 import com.wukonganimation.action.chained.SequenceActionRunBuild
@@ -40,6 +44,26 @@ fun View.wukong(block: WukongSequenceScope.() -> Unit): SequenceActionRunBuild {
 }
 
 /**
+ * 提前构建反复播放的动画。配置块只执行一次，start 时重新解析相对终值和读取起点。
+ * 持有目标 View，建议与该 View 采用相同的生命周期。
+ */
+fun View.prepareWukong(block: WukongSequenceScope.() -> Unit): PreparedViewAction {
+    val actions = sequenceAction(block)
+    return PreparedViewAction(ActionSet(this, ActionBranch(ActionData.sequence, actions.animationDataArray)))
+}
+
+/** 仅在主线程操作。停止已经被替换的预建动作不会影响新动作。 */
+class PreparedViewAction internal constructor(private val actions: ActionSet) {
+    val isRunning: Boolean get() = actions.mIsStart
+
+    fun start() = RunAction.playPrepared(actions)
+
+    fun stop() {
+        if (actions.mIsStart) actions.stop()
+    }
+}
+
+/**
  * 显式顺序 DSL，和 [wukong] 一样，默认自动 start。
  */
 fun View.wukongSequence(block: WukongSequenceScope.() -> Unit): SequenceActionRunBuild {
@@ -51,6 +75,30 @@ fun View.wukongSequence(block: WukongSequenceScope.() -> Unit): SequenceActionRu
  */
 fun View.wukongSpawn(block: WukongSpawnScope.() -> Unit): SpawnActionRunBuild {
     val builder = createSpawnAction()
+    WukongSpawnScope(builder).block()
+    return builder.start()
+}
+
+/** 整组只构建一次动作树。每段按每个成员的实际起点播放，callFunc 每组执行一次。 */
+fun Collection<View>.wukong(
+    useAnimationMatrix: Boolean = false,
+    block: WukongSequenceScope.() -> Unit
+): SequenceActionRunBuild {
+    val builder = createAction(useAnimationMatrix)
+    WukongSequenceScope(builder).block()
+    return builder.start()
+}
+
+fun Collection<View>.wukongSequence(
+    useAnimationMatrix: Boolean = false,
+    block: WukongSequenceScope.() -> Unit
+): SequenceActionRunBuild = wukong(useAnimationMatrix, block)
+
+fun Collection<View>.wukongSpawn(
+    useAnimationMatrix: Boolean = false,
+    block: WukongSpawnScope.() -> Unit
+): SpawnActionRunBuild {
+    val builder = createSpawnAction(useAnimationMatrix)
     WukongSpawnScope(builder).block()
     return builder.start()
 }

@@ -1,6 +1,7 @@
 package com.wukonganimation.tween.targetvalue
 
 import android.view.View
+import com.wukonganimation.tween.ViewTargets
 
 /**
  * 管理设置属性和获取属性的类
@@ -16,14 +17,14 @@ object TargetValueManager {
      * 根据target  创建一个属性设置器
      */
     fun createTargetValue(target: Any): TargetValueAbstract {
-        mTargetValues.forEach {
-            val tv = it.invoke(target)
-            if (tv != null) {
-                return tv
-            }
+        for (index in mTargetValues.indices) {
+            mTargetValues[index](target)?.let { return it }
         }
         if (target is View) {
             return TargetValueView(target)
+        }
+        if (target is ViewTargets) {
+            return ViewTargets.Adapter(target)
         }
         return TargetValueReflect(target)
     }

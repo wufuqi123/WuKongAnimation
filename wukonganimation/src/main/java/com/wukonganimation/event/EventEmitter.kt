@@ -20,7 +20,7 @@ open class EventEmitter {
     }
 
 
-    private val mEventMaps = mutableMapOf<String, MutableList<ListenerBean>>()
+    private var listeners: MutableMap<String, MutableList<ListenerBean>>? = null
 
 
     /**
@@ -28,7 +28,8 @@ open class EventEmitter {
      * @param eventName 事件名
      */
     private fun getFuncsNoNull(eventName: String): MutableList<ListenerBean> {
-        return mEventMaps.getOrPut(eventName) { mutableListOf() }
+        val events = listeners ?: mutableMapOf<String, MutableList<ListenerBean>>().also { listeners = it }
+        return events.getOrPut(eventName) { mutableListOf() }
     }
 
 
@@ -40,7 +41,6 @@ open class EventEmitter {
      */
     fun on(eventName: String, listener: (param: MutableList<Any>) -> Unit) {
         val funcs = getFuncsNoNull(eventName)
-        mEventMaps[eventName] = funcs
         funcs.add(ListenerBean(EventType.REPEAT, listener))
     }
 
@@ -52,7 +52,6 @@ open class EventEmitter {
      */
     fun once(eventName: String, listener: (param: MutableList<Any>) -> Unit) {
         val funcs = getFuncsNoNull(eventName)
-        mEventMaps[eventName] = funcs
         funcs.add(ListenerBean(EventType.ONE, listener))
     }
 
@@ -61,7 +60,7 @@ open class EventEmitter {
      * @param eventName 事件名
      */
     fun emit(eventName: String) {
-        val funcs = mEventMaps[eventName]
+        val funcs = listeners?.get(eventName)
         if (funcs.isNullOrEmpty()) {
             return
         }
@@ -74,11 +73,20 @@ open class EventEmitter {
      * @param param 携带的参数
      */
     fun emit(eventName: String, param: Any) {
-        val funcs = mEventMaps[eventName]
+        val funcs = listeners?.get(eventName)
         if (funcs.isNullOrEmpty()) {
             return
         }
         emitToListeners(funcs, mutableListOf(param))
+    }
+
+    // Tween 常常只监听结束事件。确认有逐帧监听器后再装箱并创建独立的参数列表。
+    internal fun emitDouble(eventName: String, value: Double) {
+        val funcs = listeners?.get(eventName)
+        if (funcs.isNullOrEmpty()) return
+        val params = ArrayList<Any>(1)
+        params.add(value)
+        emitToListeners(funcs, params)
     }
 
     /**
@@ -87,7 +95,7 @@ open class EventEmitter {
      * @param params 携带的参数
      */
     fun emit(eventName: String, vararg params: Any) {
-        val funcs = mEventMaps[eventName]
+        val funcs = listeners?.get(eventName)
         if (funcs.isNullOrEmpty()) {
             return
         }
@@ -118,7 +126,7 @@ open class EventEmitter {
      * @param listener 事件触发回调
      */
     fun off(eventName: String, listener: (param: MutableList<Any>) -> Unit) {
-        val funcs = mEventMaps[eventName] ?: return
+        val funcs = listeners?.get(eventName) ?: return
         for (index in funcs.lastIndex downTo 0) {
             if (funcs[index].func == listener) {
                 funcs.removeAt(index)
@@ -131,17 +139,15 @@ open class EventEmitter {
      * @param eventName 事件名
      */
     fun off(eventName: String) {
-        mEventMaps[eventName]?.clear()
+        listeners?.get(eventName)?.clear()
     }
 
     /**
      * 取消全部事件
      */
     fun offAll() {
-        mEventMaps.forEach {
-            off(it.key)
-        }
-        mEventMaps.clear()
+        listeners?.values?.forEach { it.clear() }
+        listeners = null
     }
 
 
@@ -149,11 +155,7 @@ open class EventEmitter {
      * 获取注册的事件名
      */
     fun eventNames(): MutableList<String> {
-        val ens = mutableListOf<String>()
-        mEventMaps.forEach {
-            ens.add(it.key)
-        }
-        return ens
+        return listeners?.keys?.toMutableList() ?: mutableListOf()
     }
 
     /**
@@ -161,18 +163,14 @@ open class EventEmitter {
      * @param eventName 事件名
      */
     fun listenerCount(eventName: String): Int {
-        return mEventMaps[eventName]?.size ?: 0
+        return listeners?.get(eventName)?.size ?: 0
     }
 
     /**
      * 获取注册的全部事件数量
      */
     fun listenerCountAll(): Int {
-        var count = 0
-        mEventMaps.forEach {
-            count += listenerCount(it.key)
-        }
-        return count
+        return listeners?.values?.sumOf { it.size } ?: 0
     }
     /**
      * 事件类型

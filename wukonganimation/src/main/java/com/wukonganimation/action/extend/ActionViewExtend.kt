@@ -6,6 +6,7 @@ import com.wukonganimation.action.ActionData
 import com.wukonganimation.action.RunAction
 import com.wukonganimation.action.chained.SequenceActionRunBuild
 import com.wukonganimation.action.chained.SpawnActionRunBuild
+import com.wukonganimation.tween.ViewTargets
 
 /**
  * 运行动画
@@ -63,4 +64,25 @@ fun View.stopAction() {
 
 fun View.stopWukong() {
     RunAction.stopAction(this)
+}
+
+/** 为一组非空的 View 构建一条时间线。组员共享回调和停止操作。 */
+@JvmOverloads
+fun Collection<View>.createAction(useAnimationMatrix: Boolean = false): SequenceActionRunBuild =
+    SequenceActionRunBuild(ViewTargets(this), useAnimationMatrix)
+
+@JvmOverloads
+fun Collection<View>.createSequenceAction(useAnimationMatrix: Boolean = false): SequenceActionRunBuild =
+    createAction(useAnimationMatrix)
+
+@JvmOverloads
+fun Collection<View>.createSpawnAction(useAnimationMatrix: Boolean = false): SpawnActionRunBuild =
+    SpawnActionRunBuild(ViewTargets(this), useAnimationMatrix)
+
+fun Collection<View>.runAction(action: () -> ActionData) {
+    RunAction.runAction(ViewTargets(this), action)
+}
+
+fun Collection<View>.runAction(useAnimationMatrix: Boolean, action: () -> ActionData) {
+    RunAction.runAction(ViewTargets(this), useAnimationMatrix, action)
 }

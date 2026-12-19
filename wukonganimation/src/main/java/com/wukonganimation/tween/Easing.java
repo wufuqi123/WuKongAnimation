@@ -19,7 +19,14 @@ public class Easing {
         float applyFloat(float t);
     }
 
-    private abstract static class DualEasing implements DoubleEasing, FloatEasing {
+    // 只有内置的无状态缓动可以在多个并行动作间共用一次计算。
+    private interface BuiltinEasing extends DoubleEasing {}
+
+    public static boolean isBuiltIn(Function1<Double, Double> easing) {
+        return easing instanceof BuiltinEasing;
+    }
+
+    private abstract static class DualEasing implements BuiltinEasing, FloatEasing {
     }
 
     private static final double HALF_PI = Math.PI / 2;
@@ -202,32 +209,32 @@ public class Easing {
             return 0.5f * (scaled * scaled * scaled * scaled * scaled + 2.0f);
         }
     };
-    private static final DoubleEasing IN_SINE = t -> 1 - Math.cos(t * HALF_PI);
-    private static final DoubleEasing OUT_SINE = t -> Math.sin(t * HALF_PI);
-    private static final DoubleEasing IN_OUT_SINE = t -> 0.5 * (1 - Math.cos(Math.PI * t));
-    private static final DoubleEasing IN_EXPO = t -> t == 0 ? 0 : Math.pow(1024, t - 1);
-    private static final DoubleEasing OUT_EXPO = t -> t == 1 ? 1 : 1 - Math.pow(2, -10 * t);
-    private static final DoubleEasing IN_OUT_EXPO = t -> {
+    private static final BuiltinEasing IN_SINE = t -> 1 - Math.cos(t * HALF_PI);
+    private static final BuiltinEasing OUT_SINE = t -> Math.sin(t * HALF_PI);
+    private static final BuiltinEasing IN_OUT_SINE = t -> 0.5 * (1 - Math.cos(Math.PI * t));
+    private static final BuiltinEasing IN_EXPO = t -> t == 0 ? 0 : Math.pow(1024, t - 1);
+    private static final BuiltinEasing OUT_EXPO = t -> t == 1 ? 1 : 1 - Math.pow(2, -10 * t);
+    private static final BuiltinEasing IN_OUT_EXPO = t -> {
         if (t == 0) return 0.0;
         if (t == 1) return 1.0;
         t *= 2;
         if (t < 1) return 0.5 * Math.pow(1024, t - 1);
         return 0.5 * (-Math.pow(2, -10 * (t - 1)) + 2);
     };
-    private static final DoubleEasing IN_CIRC = t -> 1 - Math.sqrt(1 - t * t);
-    private static final DoubleEasing OUT_CIRC = t -> Math.sqrt(1 - --t * t);
-    private static final DoubleEasing IN_OUT_CIRC = t -> {
+    private static final BuiltinEasing IN_CIRC = t -> 1 - Math.sqrt(1 - t * t);
+    private static final BuiltinEasing OUT_CIRC = t -> Math.sqrt(1 - --t * t);
+    private static final BuiltinEasing IN_OUT_CIRC = t -> {
         t *= 2;
         if (t < 1) return -0.5 * (Math.sqrt(1 - t * t) - 1);
         return 0.5 * (Math.sqrt(1 - (t - 2) * (t - 2)) + 1);
     };
-    private static final DoubleEasing DEFAULT_IN_ELASTIC = createInElastic(DEFAULT_ELASTIC_AMPLITUDE, DEFAULT_ELASTIC_PERIOD);
-    private static final DoubleEasing DEFAULT_OUT_ELASTIC = createOutElastic(DEFAULT_ELASTIC_AMPLITUDE, DEFAULT_ELASTIC_PERIOD);
-    private static final DoubleEasing DEFAULT_IN_OUT_ELASTIC = createInOutElastic(DEFAULT_ELASTIC_AMPLITUDE, DEFAULT_ELASTIC_PERIOD);
-    private static final DoubleEasing DEFAULT_IN_BACK = createInBack(DEFAULT_BACK);
-    private static final DoubleEasing DEFAULT_OUT_BACK = createOutBack(DEFAULT_BACK);
-    private static final DoubleEasing DEFAULT_IN_OUT_BACK = createInOutBack(DEFAULT_BACK_IN_OUT);
-    private static final DoubleEasing OUT_BOUNCE = t -> {
+    private static final BuiltinEasing DEFAULT_IN_ELASTIC = createInElastic(DEFAULT_ELASTIC_AMPLITUDE, DEFAULT_ELASTIC_PERIOD);
+    private static final BuiltinEasing DEFAULT_OUT_ELASTIC = createOutElastic(DEFAULT_ELASTIC_AMPLITUDE, DEFAULT_ELASTIC_PERIOD);
+    private static final BuiltinEasing DEFAULT_IN_OUT_ELASTIC = createInOutElastic(DEFAULT_ELASTIC_AMPLITUDE, DEFAULT_ELASTIC_PERIOD);
+    private static final BuiltinEasing DEFAULT_IN_BACK = createInBack(DEFAULT_BACK);
+    private static final BuiltinEasing DEFAULT_OUT_BACK = createOutBack(DEFAULT_BACK);
+    private static final BuiltinEasing DEFAULT_IN_OUT_BACK = createInOutBack(DEFAULT_BACK_IN_OUT);
+    private static final BuiltinEasing OUT_BOUNCE = t -> {
         if (t < 1 / 2.75) {
             return 7.5625 * t * t;
         } else if (t < 2 / 2.75) {
@@ -241,8 +248,8 @@ public class Easing {
             return 7.5625 * t * t + 0.984375;
         }
     };
-    private static final DoubleEasing IN_BOUNCE = t -> 1 - OUT_BOUNCE.apply(1 - t);
-    private static final DoubleEasing IN_OUT_BOUNCE = t -> {
+    private static final BuiltinEasing IN_BOUNCE = t -> 1 - OUT_BOUNCE.apply(1 - t);
+    private static final BuiltinEasing IN_OUT_BOUNCE = t -> {
         if (t < 0.5) return IN_BOUNCE.apply(t * 2) * 0.5;
         return OUT_BOUNCE.apply(t * 2 - 1) * 0.5 + 0.5;
     };
@@ -396,7 +403,7 @@ public class Easing {
         return IN_OUT_BOUNCE;
     }
 
-    private static DoubleEasing createInElastic(Double al, Double pl) {
+    private static BuiltinEasing createInElastic(Double al, Double pl) {
         final double p = pl == null ? DEFAULT_ELASTIC_PERIOD : pl;
         final double a;
         final double s;
@@ -414,7 +421,7 @@ public class Easing {
         };
     }
 
-    private static DoubleEasing createOutElastic(Double al, Double pl) {
+    private static BuiltinEasing createOutElastic(Double al, Double pl) {
         final double p = pl == null ? DEFAULT_ELASTIC_PERIOD : pl;
         final double a;
         final double s;
@@ -432,7 +439,7 @@ public class Easing {
         };
     }
 
-    private static DoubleEasing createInOutElastic(Double al, Double pl) {
+    private static BuiltinEasing createInOutElastic(Double al, Double pl) {
         final double p = pl == null ? DEFAULT_ELASTIC_PERIOD : pl;
         final double a;
         final double s;
@@ -454,15 +461,15 @@ public class Easing {
         };
     }
 
-    private static DoubleEasing createInBack(double s) {
+    private static BuiltinEasing createInBack(double s) {
         return t -> t * t * ((s + 1) * t - s);
     }
 
-    private static DoubleEasing createOutBack(double s) {
+    private static BuiltinEasing createOutBack(double s) {
         return t -> --t * t * ((s + 1) * t + s) + 1;
     }
 
-    private static DoubleEasing createInOutBack(double s) {
+    private static BuiltinEasing createInOutBack(double s) {
         return t -> {
             t *= 2;
             if (t < 1) return 0.5 * (t * t * ((s + 1) * t - s));

@@ -1,5 +1,6 @@
 package com.wukonganimation.action
 
+import com.wukonganimation.tween.targetvalue.TargetValueView
 
 /**
  * action 动画集合
@@ -17,14 +18,7 @@ object Action {
         alpha: Float,
         easing: ((t: Double) -> Double)? = null
     ): () -> ActionData {
-        return {
-            val animationData = ActionData()
-            animationData.type = ActionData.fadeTo
-            animationData.time = time
-            animationData.alpha = alpha
-            animationData.easingProperty = easing
-            animationData
-        }
+        return PropertyAction(PropertyKind.FADE_TO, time, easing, alpha)
     }
 
     /**
@@ -45,14 +39,7 @@ object Action {
      * @param easing 缓动函数  Easing.linear()
      */
     fun fadeIn(time: Long, easing: ((t: Double) -> Double)? = null): () -> ActionData {
-        return {
-            val animationData = ActionData()
-            animationData.type = ActionData.fadeIn
-            animationData.time = time
-            animationData.alpha = 1f
-            animationData.easingProperty = easing
-            animationData
-        }
+        return PropertyAction(PropertyKind.FADE_IN, time, easing, 1f)
     }
 
     /**
@@ -69,14 +56,7 @@ object Action {
      * @param easing 缓动函数  Easing.linear()
      */
     fun fadeOut(time: Long, easing: ((t: Double) -> Double)? = null): () -> ActionData {
-        return {
-            val animationData = ActionData()
-            animationData.type = ActionData.fadeOut
-            animationData.time = time
-            animationData.alpha = 0f
-            animationData.easingProperty = easing
-            animationData
-        }
+        return PropertyAction(PropertyKind.FADE_OUT, time, easing, 0f)
     }
 
     /**
@@ -101,15 +81,7 @@ object Action {
         y: Float = Float.NaN,
         easing: ((t: Double) -> Double)? = null
     ): () -> ActionData {
-        return {
-            val animationData = ActionData()
-            animationData.type = ActionData.moveTo
-            animationData.time = time
-            animationData.x = x
-            animationData.y = y
-            animationData.easingProperty = easing
-            animationData
-        }
+        return PropertyAction(PropertyKind.MOVE_TO, time, easing, x, y)
     }
 
     /**
@@ -140,15 +112,7 @@ object Action {
         y: Float = Float.NaN,
         easing: ((t: Double) -> Double)? = null
     ): () -> ActionData {
-        return {
-            val animationData = ActionData()
-            animationData.type = ActionData.moveBy
-            animationData.time = time
-            animationData.x = x
-            animationData.y = y
-            animationData.easingProperty = easing
-            animationData
-        }
+        return PropertyAction(PropertyKind.MOVE_BY, time, easing, x, y)
     }
 
     /**
@@ -179,15 +143,7 @@ object Action {
         y: Float = Float.NaN,
         easing: ((t: Double) -> Double)? = null
     ): () -> ActionData {
-        return {
-            val animationData = ActionData()
-            animationData.type = ActionData.scaleTo
-            animationData.time = time
-            animationData.scaleX = x
-            animationData.scaleY = y
-            animationData.easingProperty = easing
-            animationData
-        }
+        return PropertyAction(PropertyKind.SCALE_TO, time, easing, x, y)
     }
 
     /**
@@ -218,15 +174,7 @@ object Action {
         y: Float = Float.NaN,
         easing: ((t: Double) -> Double)? = null
     ): () -> ActionData {
-        return {
-            val animationData = ActionData()
-            animationData.type = ActionData.scaleBy
-            animationData.time = time
-            animationData.scaleX = x
-            animationData.scaleY = y
-            animationData.easingProperty = easing
-            animationData
-        }
+        return PropertyAction(PropertyKind.SCALE_BY, time, easing, x, y)
     }
 
     /**
@@ -255,14 +203,7 @@ object Action {
         rotation: Float,
         easing: ((t: Double) -> Double)? = null
     ): () -> ActionData {
-        return {
-            val animationData = ActionData()
-            animationData.type = ActionData.rotateTo
-            animationData.time = time
-            animationData.rotation = rotation
-            animationData.easingProperty = easing
-            animationData
-        }
+        return PropertyAction(PropertyKind.ROTATE_TO, time, easing, rotation)
     }
 
 
@@ -290,14 +231,7 @@ object Action {
         rotation: Float,
         easing: ((t: Double) -> Double)? = null
     ): () -> ActionData {
-        return {
-            val animationData = ActionData()
-            animationData.type = ActionData.rotateBy
-            animationData.time = time
-            animationData.rotation = rotation
-            animationData.easingProperty = easing
-            animationData
-        }
+        return PropertyAction(PropertyKind.ROTATE_BY, time, easing, rotation)
     }
 
     /**
@@ -324,14 +258,7 @@ object Action {
         rotation: Float,
         easing: ((t: Double) -> Double)? = null
     ): () -> ActionData {
-        return {
-            val animationData = ActionData()
-            animationData.type = ActionData.rotateXTo
-            animationData.time = time
-            animationData.rotationX = rotation
-            animationData.easingProperty = easing
-            animationData
-        }
+        return PropertyAction(PropertyKind.ROTATE_X_TO, time, easing, rotation)
     }
 
     /**
@@ -358,14 +285,7 @@ object Action {
         rotation: Float,
         easing: ((t: Double) -> Double)? = null
     ): () -> ActionData {
-        return {
-            val animationData = ActionData()
-            animationData.type = ActionData.rotateXBy
-            animationData.time = time
-            animationData.rotationX = rotation
-            animationData.easingProperty = easing
-            animationData
-        }
+        return PropertyAction(PropertyKind.ROTATE_X_BY, time, easing, rotation)
     }
 
     /**
@@ -392,14 +312,7 @@ object Action {
         rotation: Float,
         easing: ((t: Double) -> Double)? = null
     ): () -> ActionData {
-        return {
-            val animationData = ActionData()
-            animationData.type = ActionData.rotateYTo
-            animationData.time = time
-            animationData.rotationY = rotation
-            animationData.easingProperty = easing
-            animationData
-        }
+        return PropertyAction(PropertyKind.ROTATE_Y_TO, time, easing, rotation)
     }
 
     /**
@@ -426,14 +339,7 @@ object Action {
         rotation: Float,
         easing: ((t: Double) -> Double)? = null
     ): () -> ActionData {
-        return {
-            val animationData = ActionData()
-            animationData.type = ActionData.rotateYBy
-            animationData.time = time
-            animationData.rotationY = rotation
-            animationData.easingProperty = easing
-            animationData
-        }
+        return PropertyAction(PropertyKind.ROTATE_Y_BY, time, easing, rotation)
     }
 
 
@@ -457,12 +363,7 @@ object Action {
     fun callFunc(
         callback: () -> Unit
     ): () -> ActionData {
-        return {
-            val animationData = ActionData()
-            animationData.type = ActionData.callFunc
-            animationData.callback = callback
-            animationData
-        }
+        return CallbackAction(callback)
     }
 
     /**
@@ -507,5 +408,84 @@ object Action {
             animationData.time = time
             animationData
         }
+    }
+}
+
+// 工厂已知属性及其相对/绝对语义，单 View 播放时直接使用与 Tween 相同的属性编号。
+internal enum class PropertyKind(
+    @JvmField val type: String,
+    @JvmField val id: Int,
+    @JvmField val secondId: Int = 0,
+    @JvmField val relative: Boolean = false
+) {
+    FADE_TO(ActionData.fadeTo, TargetValueView.ALPHA),
+    FADE_IN(ActionData.fadeIn, TargetValueView.ALPHA),
+    FADE_OUT(ActionData.fadeOut, TargetValueView.ALPHA),
+    MOVE_TO(ActionData.moveTo, TargetValueView.X, TargetValueView.Y),
+    MOVE_BY(ActionData.moveBy, TargetValueView.X, TargetValueView.Y, relative = true),
+    SCALE_TO(ActionData.scaleTo, TargetValueView.SCALE_X, TargetValueView.SCALE_Y),
+    SCALE_BY(ActionData.scaleBy, TargetValueView.SCALE_X, TargetValueView.SCALE_Y, relative = true),
+    ROTATE_TO(ActionData.rotateTo, TargetValueView.ROTATION),
+    ROTATE_BY(ActionData.rotateBy, TargetValueView.ROTATION, relative = true),
+    ROTATE_X_TO(ActionData.rotateXTo, TargetValueView.ROTATION_X),
+    ROTATE_X_BY(ActionData.rotateXBy, TargetValueView.ROTATION_X, relative = true),
+    ROTATE_Y_TO(ActionData.rotateYTo, TargetValueView.ROTATION_Y),
+    ROTATE_Y_BY(ActionData.rotateYBy, TargetValueView.ROTATION_Y, relative = true);
+
+    companion object {
+        private val all = values()
+        fun of(type: String?): PropertyKind? = all.firstOrNull { it.type == type }
+    }
+}
+
+internal class PropertyAction(
+    @JvmField val kind: PropertyKind,
+    @JvmField val time: Long,
+    @JvmField val easingProperty: ((Double) -> Double)?,
+    @JvmField val first: Float,
+    @JvmField val second: Float = Float.NaN
+) : () -> ActionData {
+    val type: String get() = kind.type
+
+    // 两个并行动作可以各写一条轴，但不能同时写入同一个属性。
+    fun propertyMask(): Int {
+        if (kind.secondId == 0) return 1 shl kind.id
+        return (if (first.isNaN()) 0 else 1 shl kind.id) or
+            (if (second.isNaN()) 0 else 1 shl kind.secondId)
+    }
+
+    override fun invoke() = ActionData().also { data ->
+        data.type = type
+        data.time = time
+        data.easingProperty = easingProperty
+        when (type) {
+            ActionData.moveTo, ActionData.moveBy -> {
+                data.x = first
+                data.y = second
+            }
+            ActionData.scaleTo, ActionData.scaleBy -> {
+                data.scaleX = first
+                data.scaleY = second
+            }
+            ActionData.fadeIn, ActionData.fadeOut, ActionData.fadeTo -> data.alpha = first
+            ActionData.rotateTo, ActionData.rotateBy -> data.rotation = first
+            ActionData.rotateXTo, ActionData.rotateXBy -> data.rotationX = first
+            ActionData.rotateYTo, ActionData.rotateYBy -> data.rotationY = first
+        }
+    }
+}
+
+// 链式和 DSL 执行器可直接遍历已有的子动作，公开的工厂调用仍返回全新的描述。
+internal class ActionBranch(val type: String, val children: List<() -> ActionData>) : () -> ActionData {
+    override fun invoke() = ActionData().also {
+        it.type = type
+        it.animationDataArray = children
+    }
+}
+
+internal class CallbackAction(val callback: () -> Unit) : () -> ActionData {
+    override fun invoke() = ActionData().also {
+        it.type = ActionData.callFunc
+        it.callback = callback
     }
 }

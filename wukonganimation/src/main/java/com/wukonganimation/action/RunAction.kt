@@ -2,93 +2,98 @@ package com.wukonganimation.action
 
 import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.view.View
 import com.wukonganimation.tween.TweenManager
+import com.wukonganimation.tween.ViewTargets
+import java.util.IdentityHashMap
 
-/**
- * 执行action 动画
- */
+/** 主线程上的动作注册表。每个 View 至多归属一个正在播放的 ActionSet。 */
 object RunAction {
+    private val running = IdentityHashMap<View, ActionSet>()
 
-    /**
-     * view 对应的Action集合
-     */
-    private val mViewActionMap = mutableMapOf<Context, MutableMap<View, ActionSet>>()
-
-    /**
-     * 运行动画
-     * @param view 要执行的动画view
-     * @param action Action.fadeIn(500) 等action 动画
-     */
     fun runAction(view: View, action: () -> ActionData) {
-        if (!ActionManager.isInit()) {
-            throw Error("请先调用  ActionManager.init(application),否则无法开始执行动画！")
-        }
-
-        if (view.context == null) {
-            throw Error("当前 ${view::class.java.name} 的 context 为空！无法执行动画！")
-        }
+        checkInitialized()
         stopAction(view)
-        val mActionSet = ActionSet(view, action)
-        var map: MutableMap<View, ActionSet>? = mViewActionMap[view.context]
-        if (map == null) {
-            map = mutableMapOf()
-            mViewActionMap[view.context] = map
-        }
-        map[view] = mActionSet
-        mActionSet.on(ActionSet.EVENT_END) {
-            map.remove(view)
-            if (map.isEmpty()) {
-                mViewActionMap.remove(view.context)
-            }
-        }
-        mActionSet.start()
+        start(ActionSet(view, action))
     }
 
-    /**
-     * 停止动画
-     *
-     * @param view 要停止的动画view
-     */
+    // 仅供单 View 的预建动作使用。重放时重新注册，仍然允许回调替换当前动作。
+    internal fun playPrepared(set: ActionSet) {
+        checkInitialized()
+        stopAction(set.component)
+        start(set)
+    }
+
+    fun runAction(targets: ViewTargets, action: () -> ActionData) = runAction(targets, false, action)
+
+    fun runAction(targets: ViewTargets, useAnimationMatrix: Boolean, action: () -> ActionData) {
+        checkInitialized()
+        for (view in targets.members) stopAction(view)
+        start(ActionSet(targets, action, useAnimationMatrix))
+    }
+
+    private fun checkInitialized() {
+        if (!ActionManager.isInit()) {
+            throw Error("请先调用 ActionManager.init(application)，否则无法开始执行动画！")
+        }
+    }
+
+    private inline fun ActionSet.forEachMember(block: (View) -> Unit) {
+        val members = targets?.members
+        if (members == null) block(component) else for (view in members) block(view)
+    }
+
+    private fun start(set: ActionSet) {
+        // 自定义工厂也可能启动新动作，此时保留后启动的动作。
+        set.forEachMember { if (running.containsKey(it)) return }
+        set.forEachMember { running[it] = set }
+        set.managed = true
+        try {
+            set.start()
+        } catch (error: Throwable) {
+            set.stop()
+            throw error
+        }
+    }
+
+    internal fun unregister(set: ActionSet) {
+        set.managed = false
+        set.forEachMember { if (running[it] === set) running.remove(it) }
+    }
+
+    /** 停止一个组员时，整组一起停止并写回当前变换。 */
     fun stopAction(view: View) {
-        val map = mViewActionMap[view.context]
-        map?.get(view)?.stop()
-        map?.remove(view)
-        if (map.isNullOrEmpty()) {
-            mViewActionMap.remove(view.context)
-        }
+        running[view]?.stop()
     }
 
-    /**
-     * 停止action下的所有动画
-     */
+    fun stopAction(targets: ViewTargets) {
+        val set = running[targets.members.first()]
+        if (set?.targets === targets) set.stop()
+    }
+
+    private fun belongsTo(view: View, activity: Activity): Boolean {
+        var context: Context = view.context
+        while (context is ContextWrapper && context !== activity) {
+            val base = context.baseContext ?: return false
+            if (context === base) return false
+            context = base
+        }
+        return context === activity
+    }
+
     fun stopAction(activity: Activity) {
-        val map = mViewActionMap[activity]
-        map?.forEach {
-            it.value.stop()
+        // 停止整组会同时删除多个条目，不在遍历注册表时修改它。
+        val sets = HashSet<ActionSet>()
+        for ((view, set) in running) {
+            if (belongsTo(view, activity)) sets.add(set)
         }
-        map?.clear()
-        mViewActionMap.remove(activity)
+        for (set in sets) set.stop()
     }
 
+    fun isRunning(activity: Activity): Boolean =
+        !TweenManager.isPause && running.keys.any { belongsTo(it, activity) }
 
-    /**
-     * 是否有activity动作正在运行
-     */
-    fun isRunning(activity: Activity): Boolean {
-        if (TweenManager.isPause) {
-            return false
-        }
-        return mViewActionMap[activity] != null
-    }
-
-    /**
-     * 是否有动作正在运行
-     */
-    fun isRunning(view: View): Boolean {
-        return mViewActionMap[view.context]?.get(view) != null
-    }
-
-
+    fun isRunning(view: View): Boolean = running.containsKey(view)
 }
 

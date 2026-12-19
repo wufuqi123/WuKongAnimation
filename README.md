@@ -28,21 +28,18 @@
 如果你要看性能，请优先看 `Demo` 里的原生动画 vs WuKong 页面，并结合 [`README_TWEEN.md`](https://github.com/wufuqi123/WuKongAnimation/blob/main/README_TWEEN.md) 的说明自己在本地复测。
 
 参数参考：
-- `scenario`：测试场景，当前有 `moveX`、`alpha`、`scale`、`rotation`、`complex-combo`
+- `scenario` 支持单项动画、六属性动画和 `complex-combo`。所有六属性场景都与 `ViewPropertyAnimator` 对照。业务层可选择「六属性 DSL 逐个」「六属性 DSL 独立参数」「六属性 DSL 分组」或「六属性 DSL 矩阵」。
 - `duration(ms)`：单段动画时长
 - `iterations`：预热 1 次后，正式统计的轮数
 - `view count`：同一轮里同时执行动画的 view 数量
 
-当前测试环境：
+历史 `complex-combo` 数据的测试环境：
 - Android 16
 - 存储 6G
 - 内存 512MB
 - CPU cores 14
 
-说明：
-- 对比页中的 WuKong 一侧，口径是 **Tween 类直接运行**，例如 `TweenManager.builder(...)` 或 `Tween(...)`
-- `createAction()`、`createSequenceAction()`、`createSpawnAction()` 以及 `view.wukong { ... }` 这种链式 / Kotlin 语法糖写法，上面还有一层封装，通常达不到同样的数据
-- 所以这组数字更适合作为 **Tween 内核直接运行参考**，不是高层封装写法的最终成绩
+DSL 场景包含动作构建、启动、逐帧更新和完成回调。其余场景直接使用 Tween。比较不同写法时，请保持时长、轮数和 View 数量一致，并一起观察主线程 CPU 时间、分配量和帧间隔。
 
 更完整的性能对比说明见：[`README_TWEEN.md`](https://github.com/wufuqi123/WuKongAnimation/blob/main/README_TWEEN.md#tween-性能对比说明)
 
@@ -60,6 +57,7 @@
         implementation 'cn.wufuqi:WuKongAnimation:1.1.0'
     ```
 
+    本文的集合 DSL、并行动作自动合并和共享矩阵改动尚未发布。体验这些功能时，请使用本仓库 Demo 的本地模块依赖 `implementation project(path: ':wukonganimation')`，或使用从当前源码构建的 AAR。只选一种依赖方式。
 
 2. 设置jdk8或更高版本
 
@@ -158,6 +156,81 @@ view.wukong {
 - `spawn {}` 内部是并行执行。
 - `sequence {}` 内部是顺序执行。
 - 如果你需要顶层并行，可以使用 `view.wukongSpawn { ... }`。
+
+##### 按钮与卡片
+
+按钮按下和松开时可以复用同一个函数。新动作会替换这个按钮的旧动作，从当前缩放继续播放。
+
+```kotlin
+fun showPressed(button: View, pressed: Boolean) {
+    val scale = if (pressed) 0.92f else 1f
+    button.wukong { scaleTo(160, scale, scale) }
+}
+```
+
+单个 View 的淡入淡出或双轴缩放会自动使用更少的临时对象，保留 Tween 的暂停、调速和取消能力。卡片同时移动、缩放和淡出时，用同一时长的 `spawn` 即可。参见[按钮与卡片实测](README_TWEEN.md#按钮与卡片实测)。
+
+反复触发相同的反馈时，可以在绑定 View 时调用 `prepareWukong`，把动作定义保存在控件或 ViewHolder 中。每次触发只调用 `start()`。配置块只执行一次，`callFunc` 在每次播放到对应步骤时执行。
+
+```kotlin
+import com.wukonganimation.action.extend.prepareWukong
+
+val press = button.prepareWukong { scaleTo(160, 0.92f, 0.92f) }
+val release = button.prepareWukong { scaleTo(160, 1f, 1f) }
+
+// 在已有的按下和松开事件中调用
+fun updatePressed(pressed: Boolean) {
+    if (pressed) press.start() else release.start()
+}
+```
+
+预建时不启动动画。重播会替换同一 View 的旧动作，重新读取当前属性并计算相对目标。`press.stop()` 只停止这份预建动作，`button.stopAction()` 停止该 View 当前的动作。预建对象持有 View 引用，建议与 View 同生命周期。每次都要改变目标或时长时，直接使用 `wukong`。参见[启动与 CPU 实测](README_TWEEN.md#启动与-cpu-实测)。
+
+##### 每个 View 独立播放
+
+当前源码中，单个 View 的 `spawn` 会自动把兼容的内置属性动作合并到一个 Tween。`runAction(Action.spawn(...))`、`createSpawnAction()` 和 DSL 都能使用这个优化。动作需具有相同的正时长、共用同一个内置缓动实例，且写入的属性轴互不冲突。默认缓动也能合并。含有自定义缓动、回调、嵌套动作或不满足上述条件时，各分支独立运行。
+
+例如在每个列表项上调用以下函数。每个 View 都有自己的时长、起点、终值和完成回调。重复调用只替换当前 View 上的独立动作，取消时调用 `view.stopAction()`。
+
+```kotlin
+fun animateItem(view: View, duration: Long, dx: Float, angle: Float, onEnd: () -> Unit) {
+    view.wukong {
+        spawn {
+            moveBy(duration, dx, 35f)
+            scaleTo(duration, 1.35f, 1.35f)
+            rotateBy(duration, angle)
+            fadeTo(duration, 0.35f)
+        }
+        callFunc { onEnd() }
+    }
+}
+```
+
+这四个动作在每个 View 内合并成一个 Tween，直接保存属性顺序和数值。每个 View 仍通过 setter 更新，播放期间可读取真实属性。不同 View 之间无需匹配参数，也不会自动共享矩阵。
+
+##### 多个 View 共用一段动作
+
+如果一组 View 同步运动，可以直接对非空集合调用 `wukong`。以下四个动作合并后，整组只需要一个 Tween。
+
+```kotlin
+import com.wukonganimation.action.extend.*
+
+// tiles 是非空的 List<View>。移除参数即可使用普通属性更新。
+val animation = tiles.wukong(useAnimationMatrix = true) {
+    spawn {
+        moveBy(600, 60f, 35f)
+        scaleTo(600, 1.35f, 1.35f)
+        rotateBy(600, 180f)
+        fadeTo(600, 0.35f)
+    }
+    callFunc { /* 整组完成一次 */ }
+}
+```
+
+- 请先初始化 `ActionManager`，在主线程启动动画。集合会在构造时复制。`moveBy`、`scaleBy` 和 `rotateBy` 按每个成员的起点加上增量。`moveTo` 指定父容器内的目标坐标。
+- 集合也可调用 `wukongSequence`、`wukongSpawn`、`createAction`、`createSequenceAction`、`createSpawnAction` 和 `runAction`。整组共享进度，每个 `callFunc` 节点执行一次。
+- `animation.stop()`、对任一成员调用 `stopAction()` 或为该成员启动新 Action，都会停止整组。需要逐个取消、错峰或独立回调时，继续使用单 View 写法。
+- 默认通过属性 setter 更新。需要在播放时读取真实属性值或根据变换位置处理点击时，保留默认设置。Android 10 及以上的大量相同二维变换可显式开启[共享矩阵](README_TWEEN.md#多个-view-共享矩阵)。变换起点、终值或旋转中心不兼容时自动使用普通属性更新。
 
 #### 透明度渐变动画
 

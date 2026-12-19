@@ -1,7 +1,7 @@
 package com.wukonganimation.tween.targetvalue
 
 abstract class TargetValueAbstract {
-    private val changeFieldNameSet = mutableSetOf<String>()
+    private var changeFieldNameSet: MutableSet<String>? = null
 
     interface BoundPropertyAccessor {
         fun set(value: Double)
@@ -25,14 +25,15 @@ abstract class TargetValueAbstract {
      * 添加更改的属性名
      */
     fun addChangeFieldName(name: String) {
-        changeFieldNameSet.add(name)
+        val names = changeFieldNameSet ?: mutableSetOf<String>().also { changeFieldNameSet = it }
+        names.add(name)
     }
 
     /**
      * 是否包含更改的属性名
      */
     fun containsChangeFieldName(name: String): Boolean {
-        return changeFieldNameSet.contains(name)
+        return changeFieldNameSet?.contains(name) == true
     }
 
     open fun bindProperty(fieldName: String): BoundPropertyAccessor {
@@ -61,6 +62,6 @@ abstract class TargetValueAbstract {
      * 清理
      */
     open fun clear() {
-        changeFieldNameSet.clear()
+        changeFieldNameSet?.clear()
     }
 }

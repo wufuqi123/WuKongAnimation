@@ -1,0 +1,7 @@
+batch,engine,scenario,views,duration_ms,iterations,frame_ms,jank,max_ms,fps,elapsed_ms,cpu_ms,allocated_kib
+1,wukong,dsl_varied,3000,600,5,16.04,1.20,50.00,62.35,662.40,422.70,3270.4
+1,native,dsl_varied,3000,600,5,17.22,2.60,66.67,58.07,676.20,471.77,2886.4
+2,wukong,dsl_varied,3000,600,5,15.45,1.00,25.00,64.71,648.00,371.61,3283.2
+2,native,dsl_varied,3000,600,5,17.34,3.40,58.33,57.67,668.60,461.83,2873.6
+3,wukong,dsl_varied,3000,600,5,15.47,0.60,25.00,64.66,643.00,389.87,3276.8
+3,native,dsl_varied,3000,600,5,16.88,1.80,66.67,59.25,670.40,454.59,2886.4

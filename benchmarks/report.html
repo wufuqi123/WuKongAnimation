@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WuKongAnimation · 动画性能对比</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --page:light-dark(#f4f6f9,#14191e); --panel:light-dark(#fff,#1c232b);
+    --ink:light-dark(#172536,#eff4fa); --caption:light-dark(#526176,#acbecd);
+    --rule:light-dark(#dce3ea,#35404b);
+    --wk:light-dark(#087966,#42c9af); --native:light-dark(#4965be,#91affd);
+  }
+  * {box-sizing:border-box}
+  body {background:var(--page); color:var(--ink); margin:0; font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+  main {margin:auto; max-width:1180px; padding:clamp(12px,3vw,40px)}
+  header {margin:8px 0 24px}
+  .brand {color:var(--wk); letter-spacing:.12em; font-size:13px; font-weight:650}
+  h1,h2,p {margin:0}
+  h1 {font-size:clamp(24px,4vw,32px); font-weight:650; margin:4px 0}
+  h2 {font-size:18px; font-weight:600}
+  .muted,small,label {color:var(--caption); font-size:13px}
+  .panel {margin-bottom:18px; padding:clamp(14px,2.2vw,26px); border-radius:16px; background:var(--panel)}
+  .controls {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; padding-bottom:22px}
+  select {display:block; width:100%; min-height:44px; border:1px solid var(--rule); background:var(--panel);
+    font:inherit; font-size:16px; color:var(--ink); padding:6px; margin-top:5px; border-radius:7px}
+  #chart, table, .counts {font-variant-numeric:tabular-nums}
+  .legend, .chart-head {display:flex; gap:14px; flex-wrap:wrap; align-items:center}
+  .chart-head {justify-content:space-between; padding:16px 0; border-top:1px solid var(--rule)}
+  .legend {font-size:13px}
+  .legend span::before {content:"";display:inline-block;width:11px;height:11px;background:currentColor;margin-right:6px}
+  .wk {color:var(--wk)} .ref {color:var(--native)}
+  .barline {display:grid; grid-template-columns:165px 1fr 100px; align-items:center; gap:4px 16px; padding:9px 0}
+  .barline strong {grid-row:span 2; font-weight:500}
+  .barline strong small {display:block}
+  .barline+.barline {border-top:1px solid var(--rule)}
+  .track {background:var(--page); width:100%; height:11px; border-radius:3px; overflow:hidden}
+  .track span {background:currentColor; display:block; height:100%; border-radius:3px}
+  .barline b {font:500 14px/1.3 system-ui; font-variant-numeric:tabular-nums; text-align:right}
+  .scroll {overflow:auto}
+  table {width:100%; border-collapse:collapse; font-size:13px; white-space:nowrap; margin:12px 0}
+  th,td {text-align:right; padding:7px 9px; font-weight:400}
+  th {font-weight:550}
+  thead {color:var(--caption)}
+  tr.pair,thead {border-bottom:1px solid var(--rule)}
+  tr>:nth-child(-n+2) {text-align:left}
+  tr>:first-child {position:sticky;left:0;background:var(--panel);padding-left:0}
+  details {margin:14px 0; font-size:14px}
+  summary {font-weight:550}
+  li {margin-bottom:5px}
+  @media(max-width:700px){
+    .controls {grid-template-columns:1fr; gap:8px}
+    .barline {grid-template-columns:minmax(0,1fr) 88px; column-gap:8px}
+    .barline strong {grid-column:span 2; grid-row:auto; margin-bottom:3px}
+    .barline strong small {display:inline; margin-left:8px}
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand">WUKONGANIMATION</div>
+    <h1>动画性能对比</h1>
+    <p class="muted counts" id="coverage"></p>
+  </header>
+  <section class="panel">
+    <div class="controls">
+      <label>对比方式
+        <select id="mode">
+          <option value="size">同一动画，不同 View 数</option>
+          <option value="scene">同一数量，不同动画</option>
+          <option value="extra">独立动画，不同时长</option>
+        </select>
+      </label>
+      <label><span id="scopeName">动画场景</span><select id="scope"></select></label>
+      <label>测量指标<select id="metric"></select></label>
+    </div>
+    <div class="chart-head">
+      <h2 id="title"></h2>
+      <div class="legend"><span class="wk">WuKong</span><span class="ref">Android 原生</span></div>
+    </div>
+    <p class="muted" id="subtitle"></p>
+    <div id="chart" aria-live="polite"></div>
+  </section>
+  <section class="panel">
+    <h2>各项指标</h2>
+    <p class="muted">时间单位为 ms，分配量单位为 KiB。帧间隔来自主线程 VSYNC 回调。</p>
+    <div class="scroll">
+      <table aria-label="选中场景的完整对照数据">
+        <thead><tr><th>场景</th><th>执行方式</th><th>轮数</th><th>FPS</th><th>卡顿帧 / 轮</th><th>CPU</th>
+          <th>分配量</th><th>启动</th><th>首帧间隔</th><th>P95</th><th>P99</th><th>最大间隔</th><th>总耗时</th><th>GC 总数</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <details open>
+      <summary>测量范围和限制</summary>
+      <ul>
+        <li>各组每侧预热 1 轮，然后交替先后顺序。常规组每侧 4 轮。时长加测中，600 ms 每侧 12 轮，其余时长每侧 4 轮。</li>
+        <li>DSL 逐个和 DSL 独立参数均有独立回调。独立参数组的时长为输入值的 70% 至 100%。分组动画共用一次回调。</li>
+        <li>单项使用 ObjectAnimator，六属性用 ViewPropertyAnimator。复杂编排对照 AnimatorSet，包含 4 段动画和 1000 ms 等待。不同总时长下的 CPU 用时不宜直接横比。</li>
+        <li>启动为批量创建并启动动画的墙钟时间。CPU 为每轮主线程累计执行时间，含其他界面工作。总耗时统计到结束回调后的下一帧。</li>
+        <li>FPS 等于 1000 除以各轮平均回调间隔的均值。卡顿帧按间隔超过 24 ms 计数。120 Hz 下，16.67 ms 的间隔也可能影响流畅度，请结合 P95、P99 和 cadence.csv 查看。分位数取同组全部间隔。这些指标无法直接反映 GPU 呈现情况。</li>
+        <li>分配量和 GC 取自 ART 进程计数。零读数可能来自计数粒度，无法据此确认零分配。GC 总数是选中场景该执行方式全部正式轮次的累计值。</li>
+      </ul>
+    </details>
+  </section>
+  <section class="panel" id="lifecycle" hidden>
+    <h2>独立动画的替换与停止</h2>
+    <p class="muted">每档 30 轮。表中为主线程 CPU 时间的中位数 / P95，单位为 ms。</p>
+    <div class="scroll">
+      <table aria-label="独立动画管理开销">
+        <thead><tr><th>View 数</th><th>启动</th><th>首次更新</th><th>中途替换</th><th>停止</th><th>队列清理</th></tr></thead>
+        <tbody id="phaseRows"></tbody>
+      </table>
+    </div>
+    <p class="muted">在未挂载窗口的 View 上手动推进，隔离动作管理成本。每轮检查被取消的动作没有触发完成回调、属性停在目标位置且调度队列排空。</p>
+  </section>
+</main>
+<script type="application/json" id="dataset">/*__DATA__*/</script>
+<script>
+  const get = id => document.getElementById(id)
+  const {scenarios, cases, lifecycle} = JSON.parse(get('dataset').textContent)
+  if (lifecycle.length) {
+    get('lifecycle').hidden = false
+    for (const entry of lifecycle) {
+      const row = get('phaseRows').insertRow()
+      row.insertCell().textContent = entry.count
+      for (const phase of entry.phases) row.insertCell().textContent = phase.map(n => n.toFixed(4)).join(' / ')
+    }
+  }
+  const mode = get('mode'), scope = get('scope'), metric = get('metric')
+  const metrics = {
+    cpu:'每轮主线程 CPU · ms', fps:'平均帧率 · FPS', jank:'每轮卡顿帧', slowPct:'卡顿帧占比 · %',
+    alloc:'每轮进程分配 · KiB', launch:'平均启动用时 · ms', launchMax:'最慢启动 · ms',
+    first:'首帧间隔 · ms', frame:'平均帧间隔 · ms', p95:'帧间隔 P95 · ms',
+    p99:'帧间隔 P99 · ms', max:'最大帧间隔 · ms', elapsed:'每轮总耗时 · ms', gc:'GC 总数'
+  }
+  const fmt = n => n.toLocaleString('zh-CN',{minimumFractionDigits:2, maximumFractionDigits:2})
+  for (const [k,label] of Object.entries(metrics)) metric.add(new Option(label,k))
+  const sum = key => cases.reduce((s,c) => s+c.wukong[key]+c.native[key],0).toLocaleString('zh-CN')
+  get('coverage').textContent = cases.length+' 组对照  ·  '+sum('n')+' 次正式采样  ·  '+sum('frames')+' 个帧间隔  ·  每轮均已核对终值'
+  function options() {
+    scope.replaceChildren()
+    if (mode.value === 'size') {
+      get('scopeName').textContent = '动画场景'
+      for (const [id,label] of Object.entries(scenarios)) scope.add(new Option(label,id))
+      scope.value = 'dsl_varied'
+    } else if (mode.value === 'scene') {
+      get('scopeName').textContent = 'View 数量'
+      for (const v of [10,100,1000,2000,3000]) scope.add(new Option(v+' 个 View',String(v)))
+      scope.value = '1000'
+    } else {
+      get('scopeName').textContent = '动画场景与数量'
+      for (const v of [1000,3000]) for (const k of ['dsl_varied','dsl_single']) {
+        scope.add(new Option(scenarios[k]+' · '+v+' 个',k+'-'+v))
+      }
+    }
+    render()
+  }
+  function render() {
+    const data = cases.filter(c => {
+      if (mode.value === 'extra') return c.suite === 'extra' && c.scenario+'-'+c.views === scope.value
+      return c.suite === 'full' && (mode.value === 'size' ? c.scenario === scope.value : c.views === +scope.value)
+    })
+    const k = metric.value
+    const ceiling = Math.max(.0001,...data.flatMap(c => [c.wukong[k],c.native[k]]))
+    get('title').textContent = metrics[k]
+    get('subtitle').textContent = scope.selectedOptions[0].text+'  ·  '+(mode.value === 'extra' ? '按输入时长比较' : '每段最多 600 ms')+
+      (mode.value === 'scene' ? '  ·  复杂编排含 1000 ms 等待' : '')
+    const chart = get('chart'), rows = get('rows')
+    chart.replaceChildren()
+    rows.replaceChildren()
+    for (const c of data) {
+      const name = mode.value === 'size' ? c.views+' 个 View' : mode.value === 'scene' ? scenarios[c.scenario] : c.duration+' ms'
+      const pair = document.createElement('div')
+      pair.className = 'barline'
+      const label = document.createElement('strong')
+      const sub = document.createElement('small')
+      sub.textContent = c.nativeType
+      label.append(name,sub)
+      pair.append(label)
+      for (const [engine,cls] of [['wukong','wk'],['native','ref']]) {
+        const m = c[engine], val = m[k], track = document.createElement('div'), bar = document.createElement('span')
+        track.className = 'track '+cls
+        bar.style.width = (100*val/ceiling)+'%'
+        track.append(bar)
+        const number = document.createElement('b')
+        number.className = cls
+        number.textContent = k === 'gc' ? String(val) : fmt(val)
+        number.setAttribute('aria-label',(engine === 'wukong' ? 'WuKong ' : c.nativeType+' ')+number.textContent)
+        pair.append(track,number)
+        const tr = rows.insertRow()
+        if (engine === 'native') tr.className = 'pair'
+        tr.insertCell().textContent = name
+        const title = tr.insertCell()
+        title.textContent = engine === 'wukong' ? 'WuKong' : c.nativeType
+        title.className = cls
+        tr.insertCell().textContent = m.n
+        for (const key of ['fps','jank','cpu','alloc','launch','first','p95','p99','max','elapsed']) {
+          tr.insertCell().textContent = fmt(m[key])
+        }
+        tr.insertCell().textContent = m.gc
+      }
+      chart.append(pair)
+    }
+  }
+  mode.onchange = options
+  scope.onchange = metric.onchange = render
+  options()
+</script>
+</body>
+</html>

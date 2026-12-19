@@ -3,10 +3,19 @@ package com.wukonganimation.tween
 import com.wukonganimation.event.EventEmitter
 import com.wukonganimation.tween.targetvalue.TargetValueAbstract
 import com.wukonganimation.tween.targetvalue.TargetValueManager
+import com.wukonganimation.tween.targetvalue.TargetValueView
 
 class Tween {
     companion object {
         private val DEFAULT_EASING = Easing.linear()
+        // VSYNC 周期使用整数纳秒，36 × 16,666,666 ns 会比 600 ms 短 24 ns。
+        // 仅在结束边界容许 1 微秒的累计误差，以免多等一帧。
+        private const val TIME_EPSILON_MS = 0.001
+        private val EMPTY_ACCESSORS = arrayOfNulls<TargetValueAbstract.BoundPropertyAccessor>(0)
+        private val EMPTY_FLOAT_ACCESSORS = arrayOfNulls<TargetValueAbstract.FloatBoundPropertyAccessor>(0)
+        private val EMPTY_DOUBLES = DoubleArray(0)
+        private val EMPTY_FLOATS = FloatArray(0)
+        private val EMPTY_FLAGS = BooleanArray(0)
     }
 
     //要修改的对象
@@ -17,6 +26,16 @@ class Tween {
     var manager: TweenManager? = null
 
     private var eventEmitter: EventEmitter? = null
+
+    // Action 的内部完成通知无需为每个叶子注册 EventEmitter 和参数列表。
+    internal var actionEnd: ((Tween) -> Unit)? = null
+
+    private fun notifyEnd() {
+        val done = actionEnd
+        actionEnd = null
+        done?.invoke(this)
+        emitEvent(TweenManager.EVENT_END)
+    }
 
     private fun getOrCreateEventEmitter(): EventEmitter {
         val existing = eventEmitter
@@ -49,7 +68,7 @@ class Tween {
     private var easingFloatProperty: Easing.FloatEasing? = DEFAULT_EASING as? Easing.FloatEasing
     private var useLinearEasingFastPath: Boolean = true
 
-    internal var pendingDeletion: Boolean = false
+    @JvmField internal var pendingDeletion: Boolean = false
 
     //执行完一次后  是否从内存内清理出来
     @JvmField
@@ -88,10 +107,10 @@ class Tween {
     private var isUseStartFun: Boolean = false
 
     //要执行到某个值的参数容器
-    private var toData: MutableMap<String, Number> = mutableMapOf()
+    private var toData: MutableMap<String, Number>? = null
 
     //从哪里开始的值，不写从target的原值开始
-    private var fromData: MutableMap<String, Number> = mutableMapOf()
+    private var fromData: MutableMap<String, Number>? = null
 
     //当前等待时间
     private var currDelayTime: Double = 0.0
@@ -110,14 +129,17 @@ class Tween {
 
     private var _updateDeltaOffsetFun: ((t: Double) -> Double)? = null
 
+    private var viewBatch: TargetValueView.Batch? = null
+    private var groupBatch: ViewTargets.Batch? = null
+    private var useSharedMatrix = false
     private var propertyStateCount = 0
-    private var propertyAccessors = arrayOfNulls<TargetValueAbstract.BoundPropertyAccessor>(0)
-    private var propertyFloatAccessors = arrayOfNulls<TargetValueAbstract.FloatBoundPropertyAccessor>(0)
-    private var propertyBeginValues = DoubleArray(0)
-    private var propertyChangeValues = DoubleArray(0)
-    private var propertyBeginFloatValues = FloatArray(0)
-    private var propertyChangeFloatValues = FloatArray(0)
-    private var propertyUseFloatPath = BooleanArray(0)
+    private var propertyAccessors = EMPTY_ACCESSORS
+    private var propertyFloatAccessors = EMPTY_FLOAT_ACCESSORS
+    private var propertyBeginValues = EMPTY_DOUBLES
+    private var propertyChangeValues = EMPTY_DOUBLES
+    private var propertyBeginFloatValues = EMPTY_FLOATS
+    private var propertyChangeFloatValues = EMPTY_FLOATS
+    private var propertyUseFloatPath = EMPTY_FLAGS
     private var propertyFloatStateCount = 0
     private var propertyDoubleStateCount = 0
 
@@ -125,7 +147,7 @@ class Tween {
         if (propertyAccessors.size >= requiredSize) {
             return
         }
-        val newSize = maxOf(requiredSize, propertyAccessors.size.coerceAtLeast(4) * 2)
+        val newSize = maxOf(requiredSize, propertyAccessors.size * 2)
         propertyAccessors = propertyAccessors.copyOf(newSize)
         propertyFloatAccessors = propertyFloatAccessors.copyOf(newSize)
         propertyBeginValues = propertyBeginValues.copyOf(newSize)
@@ -136,6 +158,9 @@ class Tween {
     }
 
     private fun clearPropertyTweenStates() {
+        viewBatch = null
+        commitAnimationMatrix()
+        groupBatch = null
         var index = 0
         while (index < propertyStateCount) {
             propertyAccessors[index] = null
@@ -148,12 +173,10 @@ class Tween {
         propertyDoubleStateCount = 0
     }
 
-    // ...existing code...
     constructor(target: Any, manager: TweenManager? = null) {
         this.target = target
         mTargetValueInterface = TargetValueManager.createTargetValue(target)
         if (manager != null) this.addTo(manager)
-        this.clear()
     }
 
 
@@ -242,6 +265,7 @@ class Tween {
             return this
         }
         this.active = true
+        this.isEnded = false
         this.isUseStartFun = true
         if (this.delayProperty <= 0 && this.countTime <= 0) {
             this.setAllVal()
@@ -257,12 +281,45 @@ class Tween {
         if (enqueueOnManagerThread { stop() }) {
             return this
         }
-        if (!this.active) {
-            return this
-        }
-        this.active = false
+        // 零时长动画在写入最后一帧前已标记为 inactive，setter 中的 stop 仍应中断写入。
+        val wasActive = active
+        active = false
+        viewBatch?.interrupt()
+        groupBatch?.interrupt()
+        if (!wasActive) return this
         emitEvent(TweenManager.EVENT_STOP)
         return this
+    }
+
+    /**
+     * 允许 [ViewTargets] 在 Android 10 及以上共享二维变换矩阵，默认关闭。
+     * 播放时由本组独占变换，普通 View 属性在停止或结束时才同步。条件不符时自动回退。
+     */
+    fun useAnimationMatrix(enabled: Boolean): Tween {
+        if (enqueueOnManagerThread { useAnimationMatrix(enabled) }) return this
+        useSharedMatrix = enabled
+        if (!enabled) commitAnimationMatrix()
+        return this
+    }
+
+    internal fun commitAnimationMatrix() {
+        groupBatch?.commitMatrix()
+    }
+
+    // 内置单 View 动作已按声明顺序绑定数值，只在调用通用 API 时补回两张属性表。
+    internal fun toViewBatch(batch: TargetValueView.Batch): Tween {
+        viewBatch = batch
+        return this
+    }
+
+    private fun unpackViewBatch() {
+        if (toData != null) return
+        val batch = viewBatch ?: return
+        val to = LinkedHashMap<String, Number>()
+        val from = LinkedHashMap<String, Number>()
+        batch.unpack(to, from)
+        toData = to
+        fromData = from
     }
 
     /**
@@ -270,6 +327,11 @@ class Tween {
      * @param data
      */
     fun to(data: MutableMap<String, Number>): Tween {
+        // 分组仅支持直接读写的 View 属性，在配置时报告错误，避免在 VSYNC 回调中才失败。
+        if (mTargetValueInterface is ViewTargets.Adapter) {
+            for (name in data.keys) TargetValueView.requirePropertyId(name)
+        }
+        unpackViewBatch()
         this.toData = data
         clearPropertyTweenStates()
         return this
@@ -280,6 +342,7 @@ class Tween {
      * @param data
      */
     fun from(data: MutableMap<String, Number>): Tween {
+        unpackViewBatch()
         this.fromData = data
         clearPropertyTweenStates()
         return this
@@ -292,9 +355,13 @@ class Tween {
         if (enqueueOnManagerThread { remove() }) {
             return this
         }
-        if (this.manager == null) return this
+        if (this.manager == null) {
+            if (useSharedMatrix && groupBatch != null) stop()
+            return this
+        }
         stop()
         this.manager?.removeTween(this)
+        actionEnd = null
         mTargetValueInterface.clear()
         offAll()
         return this
@@ -380,8 +447,10 @@ class Tween {
      * 把Tween清空到初始化的地步，如果没有重新设置参数，start无法开启
      */
     fun clear(): Tween {
+        actionEnd = null
         countTime = 0
         active = false
+        useSharedMatrix = false
         easing(DEFAULT_EASING)
         expire = false
         countRepeat = 0
@@ -391,8 +460,8 @@ class Tween {
         isStarted = false
         isEnded = false
         pendingDeletion = false
-        toData.clear()
-        fromData.clear()
+        toData?.clear()
+        fromData?.clear()
         clearPropertyTweenStates()
         currDelayTime = 0.0
         currElapsedTime = 0.0
@@ -406,35 +475,36 @@ class Tween {
      * 重置Tween，保留参数可以重新执行动画
      */
     fun reset(): Tween {
+        commitAnimationMatrix()
+        unpackViewBatch()
         currElapsedTime = 0.0
         currRepeat = 0
         currDelayTime = 0.0
         isStarted = false
         isEnded = false
         if (pingPongProperty && currPingPong) {
-            val toData = toData
-            val fromData = fromData
-            this.toData = fromData
-            this.fromData = toData
-            currPingPong = false
-            rebuildPropertyTweenStates()
+            reverseDirection()
         }
         return this
     }
 
-    // 解析数据
-    private fun parseData() {
-        if (isStarted) return
-        _parseRecursiveData(toData, fromData)
+    private fun reverseDirection() {
+        currPingPong = !currPingPong
+        // 每个 View 的起点可能不同，反向时复用整组起点，不能交换两张标量表。
+        if (groupBatch != null) return
+        unpackViewBatch()
+        val previousTarget = toData
+        toData = fromData
+        fromData = previousTarget
         rebuildPropertyTweenStates()
     }
 
     //设置参数
-    private fun apply(time: Long) {
-        if (propertyStateCount == 0) {
+    private fun apply(time: Double, ended: Boolean = true) {
+        if (viewBatch == null && groupBatch == null && propertyStateCount == 0) {
             return
         }
-        val progress = this.currElapsedTime / time.toDouble()
+        val progress = this.currElapsedTime / time
         if (propertyDoubleStateCount == 0) {
             val progressFloat = progress.toFloat()
             val easedProgressFloat = when {
@@ -442,6 +512,16 @@ class Tween {
                 easingFloatProperty != null -> easingFloatProperty!!.applyFloat(progressFloat)
                 easingDoubleProperty != null -> easingDoubleProperty!!.apply(progress).toFloat()
                 else -> this.easingProperty(progress).toFloat()
+            }
+            viewBatch?.let {
+                it.apply(easedProgressFloat)
+                return
+            }
+            groupBatch?.let {
+                val finishing = ended && (!pingPongProperty || currPingPong) && !loop && currRepeat >= countRepeat
+                val value = if (currPingPong) 1f - easedProgressFloat else easedProgressFloat
+                it.apply(value, useSharedMatrix && active && !pendingDeletion && !finishing)
+                return
             }
             var index = 0
             while (index < propertyStateCount) {
@@ -489,22 +569,10 @@ class Tween {
         }
     }
 
-    //当前是否能执行  update
-    private fun canUpdate(): Boolean {
-        return countTime != 0L && active
-    }
-
-
-    //是否执行  定时器模块，不执行  后面的
-    private fun canDeltaUpdate(): Boolean {
-        return countTime <= 0 && delayProperty > 0 && active
-    }
-
-
     //直接设置全部值
     fun setAllVal() {
         if (!isStarted) {
-            parseData()
+            rebuildPropertyTweenStates()
             isStarted = true
             emitEvent(TweenManager.EVENT_START)
         } else {
@@ -522,10 +590,12 @@ class Tween {
         active = false
         if (!pingPongProperty) {
             currElapsedTime = 1.0
-            this.apply(1)
+            this.apply(1.0)
             startChainedTween()
+        } else {
+            commitAnimationMatrix()
         }
-        emitEvent(TweenManager.EVENT_END)
+        notifyEnd()
     }
 
 
@@ -536,29 +606,25 @@ class Tween {
 
 
     fun update(_deltaMS: Double) {
+        if (!active) return
         var deltaMS = _deltaMS
-        //如果设置了定时器
-        if (this.canDeltaUpdate()) {
-            if (this.delayProperty > this.currDelayTime) {
-                this.currDelayTime += deltaMS
-                return
-            }
-            this.setAllVal()
-            return
+        if (countTime > 0) {
+            _updateDeltaOffsetFun?.let { deltaMS += it(deltaMS) }
         }
-        if (!this.canUpdate() && this.toData.isNotEmpty()) return
-        val toData: MutableMap<String, Number>
-        val fromData: MutableMap<String, Number>
-        if (this._updateDeltaOffsetFun != null) {
-            deltaMS += (this._updateDeltaOffsetFun?.let { it(deltaMS) } ?: 0.0)
+        if (delayProperty > currDelayTime) {
+            currDelayTime += deltaMS
+            if (currDelayTime < delayProperty - TIME_EPSILON_MS) return
+            // 跨过延迟边界时，剩余时间仍属于当前帧。
+            deltaMS = (currDelayTime - delayProperty).coerceAtLeast(0.0)
+            currDelayTime = delayProperty.toDouble()
         }
-        if (this.delayProperty > this.currDelayTime) {
-            this.currDelayTime += deltaMS
+        if (countTime <= 0) {
+            setAllVal()
             return
         }
 
         if (!this.isStarted) {
-            this.parseData()
+            this.rebuildPropertyTweenStates()
             this.isStarted = true
             emitEvent(TweenManager.EVENT_START)
         } else {
@@ -567,26 +633,27 @@ class Tween {
             }
         }
         this.isUseStartFun = false
-        val time = if (this.pingPongProperty) this.countTime / 2 else this.countTime
+        val time = if (this.pingPongProperty) countTime / 2.0 else countTime.toDouble()
         if (time > this.currElapsedTime) {
             val t = this.currElapsedTime + deltaMS
-            val ended = t >= time
+            val ended = t >= time - TIME_EPSILON_MS
 
-            this.currElapsedTime = if (ended) time.toDouble() else t
-            this.apply(time)
+            this.currElapsedTime = if (ended) time else t
+            val batch = viewBatch
+            if (batch != null && useLinearEasingFastPath) {
+                batch.apply((currElapsedTime / time).toFloat())
+            } else {
+                apply(time, ended)
+            }
 
-            val realElapsed =
-                if (this.currPingPong) time + this.currElapsedTime else this.currElapsedTime
-            emitEvent(TweenManager.EVENT_UPDATE, realElapsed)
+            eventEmitter?.emitDouble(
+                TweenManager.EVENT_UPDATE,
+                if (currPingPong) time + currElapsedTime else currElapsedTime
+            )
 
             if (ended) {
                 if (this.pingPongProperty && !this.currPingPong) {
-                    toData = this.toData
-                    fromData = this.fromData
-                    this.fromData = toData
-                    this.toData = fromData
-                    rebuildPropertyTweenStates()
-
+                    reverseDirection()
                     emitEvent(TweenManager.EVENT_PINGPONG)
                     this.currElapsedTime = 0.0
                     return
@@ -597,30 +664,16 @@ class Tween {
                     emitEvent(TweenManager.EVENT_ERPEAT, this.currRepeat)
                     this.currElapsedTime = 0.0
 
-                    if (this.pingPongProperty && this.currPingPong) {
-                        toData = this.toData
-                        fromData = this.fromData
-                        this.toData = fromData
-                        this.fromData = toData
-                        rebuildPropertyTweenStates()
-
-                        this.currPingPong = false
-                    }
+                    if (currPingPong) reverseDirection()
                     return
                 }
 
                 this.isEnded = true
                 this.active = false
+                commitAnimationMatrix()
                 this.currElapsedTime = 0.0
-                this.currPingPong = false
-                if (this.pingPongProperty) {
-                    toData = this.toData
-                    fromData = this.fromData
-                    this.fromData = toData
-                    this.toData = fromData
-                    rebuildPropertyTweenStates()
-                }
-                emitEvent(TweenManager.EVENT_END)
+                if (currPingPong) reverseDirection()
+                notifyEnd()
                 startChainedTween()
             }
             return
@@ -628,17 +681,35 @@ class Tween {
     }
 
     private fun rebuildPropertyTweenStates() {
+        // 与普通 Tween 一样，reset() 保留首次捕获的起点，to/from/clear 会使绑定失效。
+        if (groupBatch != null) return
+        val adapter = mTargetValueInterface
+        val batch = viewBatch
+        if (batch != null && toData == null) {
+            if (adapter is TargetValueView && adapter.targets(batch.view)) {
+                batch.captureStarts()
+                return
+            }
+            // 用户注册的属性适配器优先于内置的 View 写入路径。
+            unpackViewBatch()
+        }
         clearPropertyTweenStates()
-        if (toData.isEmpty()) {
+        val toData = this.toData ?: return
+        if (toData.isEmpty()) return
+        val fromData = this.fromData ?: LinkedHashMap<String, Number>().also { this.fromData = it }
+        if (adapter is ViewTargets.Adapter) {
+            groupBatch = adapter.bindBatch(toData, fromData)
             return
         }
+        viewBatch = (adapter as? TargetValueView)?.bindBatch(toData, fromData)
+        if (viewBatch != null) return
+
         ensurePropertyStateCapacity(toData.size)
         for ((fieldName, toValue) in toData) {
-            val accessor = mTargetValueInterface.bindProperty(fieldName)
-            val beginNumber = fromData[fieldName] ?: accessor.get(toValue.toDouble())
-            if (fromData[fieldName] == null) {
-                fromData[fieldName] = beginNumber
+            val beginNumber = fromData.getOrPut(fieldName) {
+                mTargetValueInterface.getTargetValue(fieldName, toValue.toDouble())
             }
+            val accessor = mTargetValueInterface.bindProperty(fieldName)
             val index = propertyStateCount
             propertyAccessors[index] = accessor
             val floatAccessor = accessor as? TargetValueAbstract.FloatBoundPropertyAccessor
@@ -662,48 +733,12 @@ class Tween {
         }
     }
 
-    private fun _recursiveApplyTween(
-        to: MutableMap<String, Number>,
-        from: MutableMap<String, Number>,
-        easedProgress: Double
-    ) {
-
-        to.forEach {
-            val b = from[it.key]!!.toDouble()
-            val c = to[it.key]!!.toDouble() - from[it.key]!!.toDouble()
-            val value = b + c * easedProgress
-            setTargetValue(it.key, value)
-        }
-    }
-
-
-    private fun setTargetValue(fieldName: String, value: Double) {
-        mTargetValueInterface.setTargetValue(fieldName, value)
-    }
-
-    private fun getTargetValue(fieldName: String, toValue: Double): Number {
-        return mTargetValueInterface.getTargetValue(fieldName, toValue)
-    }
-
-
-    private fun _parseRecursiveData(
-        to: MutableMap<String, Number>,
-        from: MutableMap<String, Number>
-    ) {
-
-        to.forEach {
-            if (from[it.key] == null) {
-                from[it.key] = getTargetValue(it.key, it.value.toDouble())
-            }
-        }
-    }
-
-    private fun enqueueOnManagerThread(action: () -> Unit): Boolean {
+    private inline fun enqueueOnManagerThread(crossinline action: () -> Unit): Boolean {
         val currentManager = this.manager ?: return false
         if (currentManager.isMainThread()) {
             return false
         }
-        currentManager.enqueueOperation(action)
+        currentManager.enqueueOperation { action() }
         return true
     }
 }

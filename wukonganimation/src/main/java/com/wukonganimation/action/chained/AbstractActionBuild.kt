@@ -1,6 +1,7 @@
 package com.wukonganimation.action.chained
 
 import com.wukonganimation.action.Action
+import com.wukonganimation.action.ActionBranch
 import com.wukonganimation.action.ActionData
 
 /**
@@ -8,7 +9,7 @@ import com.wukonganimation.action.ActionData
  */
 abstract class AbstractActionBuild<T> {
 
-    val animationDataArray = mutableListOf<() -> ActionData>()
+    val animationDataArray: MutableList<() -> ActionData> = ArrayList(4)
 
     /**
      * 类型
@@ -392,12 +393,7 @@ abstract class AbstractActionBuild<T> {
     fun spawn(
         action: SpawnActionBuild
     ): T {
-        animationDataArray.add {
-            val animationData = ActionData()
-            animationData.type = ActionData.spawn
-            animationData.animationDataArray = action.animationDataArray
-            animationData
-        }
+        animationDataArray.add(ActionBranch(ActionData.spawn, action.animationDataArray))
         return this as T
     }
 
@@ -419,12 +415,7 @@ abstract class AbstractActionBuild<T> {
     fun sequence(
         action: SequenceActionBuild
     ): T {
-        animationDataArray.add {
-            val animationData = ActionData()
-            animationData.type = ActionData.sequence
-            animationData.animationDataArray = action.animationDataArray
-            animationData
-        }
+        animationDataArray.add(ActionBranch(ActionData.sequence, action.animationDataArray))
         return this as T
     }
 
